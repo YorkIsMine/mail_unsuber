@@ -1,0 +1,20 @@
+{
+  "name": "mail_unsuber",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.26.0",
+    "@shinzolabs/gmail-mcp": "^1.7.4",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "express": "^4.21.2",
+    "mcp-fetch-server": "^1.1.2",
+    "mcp-sqlite": "^1.0.8",
+    "openai": "^6.6.0",
+    "zod": "3.25.76"
+  }
+}

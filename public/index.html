@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gmail Unsubscribe Agent</title>
+    <style>
+      :root {
+        --bg: #f4f7f5;
+        --panel: #ffffff;
+        --text: #10231a;
+        --muted: #4e5f57;
+        --accent: #17623e;
+        --accent-soft: #d5ecdf;
+        --ok: #17623e;
+        --warn: #9d5c03;
+        --err: #a32122;
+        --border: #dbe6e0;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+        background: radial-gradient(circle at top right, #ecf7f1 0%, var(--bg) 48%);
+        color: var(--text);
+      }
+
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        display: grid;
+        gap: 16px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 26px;
+      }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      button {
+        border: none;
+        border-radius: 10px;
+        padding: 10px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #fff;
+        background: var(--accent);
+        cursor: pointer;
+      }
+
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .status {
+        font-size: 14px;
+        color: var(--muted);
+      }
+
+      .progress-wrap {
+        width: 100%;
+        height: 12px;
+        border-radius: 99px;
+        background: var(--accent-soft);
+        overflow: hidden;
+      }
+
+      .progress-bar {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #1f6f47 0%, #30a867 100%);
+        transition: width 220ms ease;
+      }
+
+      .progress-meta {
+        margin-top: 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      #log {
+        margin: 0;
+        height: 280px;
+        overflow: auto;
+        background: #0f1613;
+        color: #d8f5e4;
+        border-radius: 10px;
+        padding: 12px;
+        font-family: "JetBrains Mono", "SFMono-Regular", monospace;
+        font-size: 12px;
+        line-height: 1.45;
+        white-space: pre-wrap;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        padding: 10px 8px;
+        font-size: 13px;
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .badge {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 3px 8px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .ok {
+        background: #daf3e4;
+        color: var(--ok);
+      }
+
+      .warn {
+        background: #f8ecd5;
+        color: var(--warn);
+      }
+
+      .err {
+        background: #f9dfdf;
+        color: var(--err);
+      }
+
+      @media (max-width: 720px) {
+        body {
+          padding: 12px;
+        }
+
+        h1 {
+          font-size: 22px;
+        }
+
+        #log {
+          height: 220px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <section class="panel">
+        <h1>AI Agent: отписка от Gmail-рассылок</h1>
+        <p class="status" id="statusText">Готов к запуску</p>
+        <div class="controls">
+          <button id="runButton">Запустить агента</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="progress-wrap">
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <div class="progress-meta" id="progressMeta">0 / 0</div>
+      </section>
+
+      <section class="panel">
+        <h3>Лог вызовов</h3>
+        <pre id="log"></pre>
+      </section>
+
+      <section class="panel">
+        <h3>Итог</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Отправитель</th>
+              <th>Метод</th>
+              <th>Статус</th>
+              <th>Дата</th>
+            </tr>
+          </thead>
+          <tbody id="resultBody"></tbody>
+        </table>
+      </section>
+    </div>
+
+    <script>
+      const runButton = document.getElementById("runButton");
+      const statusText = document.getElementById("statusText");
+      const logNode = document.getElementById("log");
+      const progressBar = document.getElementById("progressBar");
+      const progressMeta = document.getElementById("progressMeta");
+      const resultBody = document.getElementById("resultBody");
+
+      let source = null;
+
+      function appendLog(line) {
+        logNode.textContent += `${line}\n`;
+        logNode.scrollTop = logNode.scrollHeight;
+      }
+
+      function resetView() {
+        logNode.textContent = "";
+        resultBody.innerHTML = "";
+        updateProgress(0, 0);
+      }
+
+      function updateProgress(processed, total) {
+        const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
+        progressBar.style.width = `${percent}%`;
+        progressMeta.textContent = `${processed} / ${total}`;
+      }
+
+      function statusBadge(status) {
+        const s = String(status || "").toLowerCase();
+        if (s.includes("ok")) return "ok";
+        if (s.includes("fail") || s.includes("error")) return "err";
+        return "warn";
+      }
+
+      function addRow(row) {
+        const tr = document.createElement("tr");
+        const date = new Date(row.date).toLocaleString();
+        tr.innerHTML = `
+          <td>${row.sender || "-"}</td>
+          <td>${row.method || "-"}</td>
+          <td><span class="badge ${statusBadge(row.status)}">${row.status || "-"}</span></td>
+          <td>${date}</td>
+        `;
+        resultBody.prepend(tr);
+      }
+
+      function setRunning(running) {
+        runButton.disabled = running;
+        statusText.textContent = running ? "Агент выполняется..." : "Готов к запуску";
+      }
+
+      async function loadStatus() {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        setRunning(Boolean(data.running));
+
+        if (Array.isArray(data.lastResults)) {
+          for (const row of data.lastResults) addRow(row);
+        }
+      }
+
+      function startRun() {
+        if (source) source.close();
+
+        resetView();
+        setRunning(true);
+        appendLog("Запуск агента...");
+
+        source = new EventSource("/api/run");
+
+        source.addEventListener("log", (event) => {
+          const log = JSON.parse(event.data);
+          const icon = log.status === "error" ? "✗" : "✓";
+          appendLog(`${icon} ${log.server} → ${log.tool} → ${typeof log.result === "string" ? log.result : JSON.stringify(log.result)}`);
+        });
+
+        source.addEventListener("progress", (event) => {
+          const data = JSON.parse(event.data);
+          updateProgress(data.processed || 0, data.total || 0);
+        });
+
+        source.addEventListener("result", (event) => {
+          addRow(JSON.parse(event.data));
+        });
+
+        source.addEventListener("state", (event) => {
+          const data = JSON.parse(event.data);
+          setRunning(Boolean(data.running));
+          if (!data.running && source) {
+            source.close();
+            source = null;
+          }
+        });
+
+        source.addEventListener("done", (event) => {
+          const data = JSON.parse(event.data);
+          appendLog(`Готово. Обработано записей: ${Array.isArray(data.results) ? data.results.length : 0}`);
+        });
+
+        source.addEventListener("error", (event) => {
+          try {
+            const data = JSON.parse(event.data || "{}");
+            appendLog(`✗ error → ${data.message || "unknown"}`);
+          } catch {
+            appendLog("✗ error → connection failed");
+          }
+          setRunning(false);
+          if (source) {
+            source.close();
+            source = null;
+          }
+        });
+      }
+
+      runButton.addEventListener("click", startRun);
+      loadStatus().catch((e) => appendLog(`init error: ${e.message}`));
+    </script>
+  </body>
+</html>
